@@ -1,14 +1,16 @@
 precision highp float;
 
-uniform sampler2D uTex;
+uniform sampler2D uTex;    // фон-фотография
+uniform sampler2D uVideo;  // живые облака и клетки
+uniform sampler2D uMean;   // средний кадр видео
 uniform vec2  uRes;       // размер холста, px
-uniform vec2  uCenter;    // какая точка кадра 960x720 в центре экрана
+uniform vec2  uCenter;    // какая точка фото 1376x768 в центре экрана
 uniform float uScale;     // px экрана на px кадра
 uniform mat3  uInv;       // px кадра -> плоскость циферблата
 uniform vec3  uTime;      // углы: час, минута, секунда (радианы)
 
-const vec2 PIVOT = vec2(-0.044, -0.050);
-const vec2 SWEEP = vec2(-0.022, -0.025);
+const vec2 PIVOT = vec2(-0.051, -0.026);
+const float DOTS = 0.904;          // радиус кольца из 60 точек
 
 float pingpong(float d, float m){ return m - abs(mod(d, 2.0*m) - m); }
 
@@ -24,10 +26,6 @@ float gainAt(float d){            // d - градусы позади перед�
   return 0.80;
 }
 
-float line(vec2 p, vec2 a, vec2 b){
-  vec2 d = b - a;
-  return length(p - a - d*clamp(dot(p - a, d)/dot(d, d), 0.0, 1.0));
-}
 float seg(vec2 p, float a0, float a1, float r){
   return length(vec2(p.x - clamp(p.x, a0, a1), p.y)) - r;
 }
@@ -75,45 +73,58 @@ void main(){
   vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 p = (frag - 0.5*uRes)/uScale + uCenter;
 
-  // за пределами кадра 4:3 продолжаем сетку зеркально, не захватывая часы
+  // за пределами кадра 16:9 продолжаем сетку зеркально, не захватывая часы
+  const vec2 SIZE = vec2(1376.0, 768.0);
   vec2 q = p;
-  if (p.x < 2.0)   q.x = 2.0   + pingpong(2.0 - p.x, 195.0);
-  if (p.x > 958.0) q.x = 958.0 - pingpong(p.x - 958.0, 225.0);
-  if (p.y < 10.0)  q.y = 10.0  + pingpong(10.0 - p.y, 95.0);
-  if (p.y > 716.0) q.y = 716.0 - pingpong(p.y - 716.0, 100.0);
-  const vec2 SIZE = vec2(960.0, 720.0);
+  if (p.x < 2.0)    q.x = 2.0    + pingpong(2.0 - p.x, 380.0);
+  if (p.x > 1374.0) q.x = 1374.0 - pingpong(p.x - 1374.0, 100.0);
+  if (p.y < 2.0)    q.y = 2.0    + pingpong(2.0 - p.y, 160.0);
+  if (p.y > 766.0)  q.y = 766.0  - pingpong(p.y - 766.0, 160.0);
   vec3 col = texture2D(uTex, q/SIZE).rgb;
   float outside = length(max(max(-p, p - SIZE), 0.0));
-  if (outside > 0.0) {                       // мягкое размытие, чтобы повтор не бросался в глаза
-    float rad = min(outside*0.12, 14.0);
+  if (outside > 0.0) {
+    float rad = min(outside*0.12, 16.0);
     for (int i = 0; i < 12; i++) {
       float a = float(i)*2.39996, k = sqrt((float(i) + 0.5)/12.0);
       col += texture2D(uTex, (q + rad*k*vec2(cos(a), sin(a)))/SIZE).rgb;
     }
     col /= 13.0;
   }
-  col *= 1.0 - 0.5*smoothstep(0.0, 450.0, outside);
 
-  // вершина цифры V: в записи её всегда задевала часовая стрелка
-  float tip = min(line(p, vec2(520.8, 466.0), vec2(524.3, 462.6)), line(p, vec2(524.3, 462.6), vec2(529.8, 466.0)));
-  col = mix(col, vec3(0.64, 0.83, 0.98), 1.0 - smoothstep(0.6, 2.0, tip));
+  // движение из видео: берём только то, что отличается от среднего кадра
+  vec2 vp = vec2(441.0, 341.0) + mat2(1.233, -0.256, -0.002, 1.194)*(q - vec2(663.0, 363.0));
+  vec2 edge = min(vp, vec2(960.0, 720.0) - vp);
+  float inFrame = smoothstep(0.0, 90.0, min(edge.x, edge.y));
+  vec3 delta = vec3(0.0);
+  for (int i = 0; i < 5; i++) {
+    vec2 o = i == 0 ? vec2(0.0) : i == 1 ? vec2(7.0, 3.0) : i == 2 ? vec2(-7.0, -3.0)
+           : i == 3 ? vec2(-3.0, 7.0) : vec2(3.0, -7.0);
+    vec2 t = (vp + o)/vec2(960.0, 720.0);
+    delta += texture2D(uVideo, t).rgb - texture2D(uMean, t).rgb;
+  }
+  float calm = mix(0.45, 1.0, smoothstep(190.0, 260.0, distance(p, vec2(678.0, 377.0))));
+  col += delta*0.2*inFrame*calm;
 
   vec3 h = uInv*vec3(p, 1.0);
   vec2 f = h.xy/h.z;
   float r = length(f);
-  float aa = 1.2/(185.0*uScale);
+  float aa = 1.2/(160.0*uScale);
 
-  if (r < 0.94 && outside <= 0.0) {
-    // секундный сектор
-    vec2 s = f - SWEEP;
-    float phi = atan(s.x, -s.y);
-    float d = mod(degrees(uTime.z - phi) - 1.0, 360.0);
+  if (r < 0.94) {
+    // секундный сектор: передний край стоит точно на точке и прыгает раз в секунду
+    vec2 dotPos = DOTS*vec2(sin(uTime.z), -cos(uTime.z));
+    vec2 to = dotPos - PIVOT, s = f - PIVOT;
+    float d = mod(degrees(atan(to.x, -to.y) - atan(s.x, -s.y)), 360.0);
     float g = gainAt(d);
-    g = mix(g, 0.80, smoothstep(358.5, 360.0, d));
+    g = mix(g, 0.80, smoothstep(359.0, 360.0, d));
     float lum = dot(col, vec3(0.333));
-    float dark = 1.0 - smoothstep(0.35, 0.62, lum);
-    float inside = 1.0 - smoothstep(0.925, 0.94, r);
+    float dark = 1.0 - smoothstep(0.38, 0.66, lum);
+    float inside = 1.0 - smoothstep(0.915, 0.94, r);
     col *= 1.0 + (g - 1.0)*dark*inside;
+    // горящая точка текущей секунды
+    float dd = distance(f, dotPos);
+    col += vec3(0.35, 0.55, 0.75)*(1.0 - smoothstep(0.012, 0.045, dd));
+    col = mix(col, vec3(0.95, 0.98, 1.0), 1.0 - smoothstep(0.015 - aa, 0.015 + aa, dd));
   }
 
   if (r < 1.1) {
