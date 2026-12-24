@@ -13,9 +13,22 @@
 <canvas id="screen" aria-label="Часы"></canvas>
 <video id="bg" src="assets/background.mp4" muted loop playsinline autoplay preload="auto"></video>
 <nav id="bar">
-  <button id="sound">🔇 Включить звук</button>
-  <button id="mode">🔔 Перезвон: каждый час</button>
-  <button id="play">▶ Перезвон</button>
+  <button id="sound">▶ Звук (1 минута)</button>
+  <button id="mode">⏰ Авто: перед каждым часом</button>
+  <select id="zone" aria-label="Часовой пояс">
+<option value="">Моё время</option>
+<option value="2">Калининград (UTC+2)</option>
+<option value="3">Москва (UTC+3)</option>
+<option value="4">Самара (UTC+4)</option>
+<option value="5">Пермь (UTC+5)</option>
+<option value="6">Омск (UTC+6)</option>
+<option value="7">Красноярск (UTC+7)</option>
+<option value="8">Иркутск (UTC+8)</option>
+<option value="9">Якутск (UTC+9)</option>
+<option value="10">Владивосток (UTC+10)</option>
+<option value="11">Магадан (UTC+11)</option>
+<option value="12">Камчатка (UTC+12)</option>
+  </select>
   <button id="full">⛶ Экран</button>
 </nav>
 <p id="error" hidden></p>
